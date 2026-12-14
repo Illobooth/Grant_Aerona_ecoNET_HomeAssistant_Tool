@@ -94,6 +94,8 @@ class EconetSensor(EconetEntity, SensorEntity):
         value = curr.get(self.entity_description.key)
         if value is None:
             return None
+        if self.entity_description.key == "Circuit1thermostat" and float(value) == 999:
+            return None
         if self._value_map:
             return self._value_map.get(int(value), f"Unknown ({value})")
         return value

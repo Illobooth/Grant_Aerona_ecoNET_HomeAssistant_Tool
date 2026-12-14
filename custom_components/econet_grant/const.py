@@ -82,8 +82,11 @@ def _measurement(name: str, unit: str) -> dict:
 
 SENSOR_DEFINITIONS: dict[str, dict] = {
     "GrantOutdoorTemp": _temperature("Outdoor Temperature"),
+    "AxenOutdoorTemp": _temperature("Outdoor Temperature"),
     "GrantOutgoingTemp": _temperature("Flow Temperature"),
+    "AxenOutgoingTemp": _temperature("Flow Temperature"),
     "GrantReturnTemp": _temperature("Return Temperature"),
+    "AxenReturnTemp": _temperature("Return Temperature"),
     "TempCWU": _temperature("HW Temperature"),
     "Circuit1thermostat": _temperature("CH Thermostat"),
     "TempWthr": _temperature("Weather Temperature"),
@@ -91,7 +94,9 @@ SENSOR_DEFINITIONS: dict[str, dict] = {
     "TempClutch": _temperature("Heat Exchanger Temp"),
     "HeatSourceCalcPresetTemp": _temperature("Heat Source Preset Temp"),
     "GrantCompressorFreq": _measurement("Compressor Frequency", "Hz"),
+    "AxenCompressorFreq": _measurement("Compressor Frequency", "Hz"),
     "GrantPumpSpeed": _measurement("Pump Speed", "rpm"),
+    "AxenUpperPump": _measurement("Pump Speed", "rpm"),
 }
 
 # --- Sensors from regParams.tilesParams / schemaParams ---
@@ -108,7 +113,7 @@ TILES_SENSOR_DEFINITIONS: dict[str, dict] = {
         "tile_index": 3,
     },
     "SystemDemand": {
-        "name": "System Demand",
+        "name": "Thermostat Demand",
         "device_class": None,
         "unit": None,
         "state_class": None,
@@ -183,7 +188,7 @@ SELECT_DEFINITIONS: dict[str, dict] = {
         "options": {
             1: "Summer",
             2: "Winter",
-            6: "Auto",
+            5: "Auto",
         },
     },
     "Circuit1WorkState": {
@@ -213,7 +218,7 @@ SELECT_DEFINITIONS: dict[str, dict] = {
             1: "On",
         },
     },
-    "GrantWorkState": {
+    "AxenWorkState": {
         "param_index": "1133",
         "name": "Heat Pump Mode",
         "options": {
@@ -305,6 +310,9 @@ VOLATILE_PARAMETERS: set[str] = {
     "GrantReg03Float",
     "signal",
     "quality",
+    "AXENREGISTER72",
+    "AXENREGISTER1238",
+    "AXENREGISTER64",
 }
 
 # --- Auto-revert (opt-in) ---
