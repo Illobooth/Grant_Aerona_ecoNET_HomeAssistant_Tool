@@ -139,6 +139,8 @@ Home Assistant Server
         │     └── Operational sensors, version counters, SQLite readings
         ├── Slow coordinator (default 5 min, configurable) ──GET──> http://<econet_ip>/econet/editParams + sysParams
         │     └── Settings data for number/select entities, change detection, SQLite history/audit
+        ├── Cloud coordinator (5 min) ──HTTPS──> EcoNET24 cloud API
+        │     └── Eight optional performance sensors: energy, power, COP and SCOP
         └── Write operations          ──GET──>  http://<econet_ip>/econet/newParam?newParamName=...&newParamValue=...
               └── Sets parameters by name; `rm*` endpoints are not supported by this controller
 ```
