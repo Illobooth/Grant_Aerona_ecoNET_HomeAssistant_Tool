@@ -1,7 +1,7 @@
 # EcoNet Grant Aerona - Home Assistant Integration
 
 > [!CAUTION]
-> **Work in progress -- use at your own risk.** This is an active development project built with AI-assisted coding (Cursor IDE). It is provided as-is with no warranty. This integration writes to a live heat pump controller -- incorrect use could affect your heating system.
+> **Work in progress -- use at your own risk.** This is an active development project built with AI-assisted coding (Cursor IDE). It is provided as-is with no warranty. The local integration includes controls that can write to a live heat pump controller, so incorrect use could affect your heating system. The optional EcoNET24 cloud connection is read-only and does not change heat pump settings.
 
 A custom Home Assistant integration for monitoring and controlling a **Grant Aerona** heat pump via the **ecoNET** local REST API (ecoMAX360i controller).
 
