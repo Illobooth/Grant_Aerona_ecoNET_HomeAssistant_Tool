@@ -34,6 +34,8 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+# Parameters whose changes should not generate general notifications.
+# This does not exclude them from change detection, events or auto-revert.
 NOTIFICATION_EXCLUDED_PARAMETERS = {
     "AXENREGISTER2103RW",
 }
@@ -150,6 +152,7 @@ def format_setting_change(
         if lines:
             return "; ".join(lines)
 
+        # A representation-only change still needs a visible raw explanation.
         return line(
             _friendly(name),
             f"Raw ({old!r})",
@@ -348,6 +351,8 @@ class ChangeDetector:
             if change["source"] == "external"
         ]
 
+        # Keep detecting and reporting events for excluded parameters, but omit
+        # them from the general persistent and push notification.
         notifications = [
             change for change in external
             if change["name"] not in NOTIFICATION_EXCLUDED_PARAMETERS
@@ -437,7 +442,6 @@ class ChangeDetector:
         """
         if not sys_params:
             return []
-
         if self._previous_sys_params is None:
             self._previous_sys_params = deepcopy(sys_params)
             _LOGGER.info("Change detector: initial sysParams snapshot captured")
@@ -489,7 +493,6 @@ class ChangeDetector:
             "new_value": new_value,
             "severity": "critical" if critical else "info",
         })
-
         if key == "remoteMenu" and str(new_value).lower() == "true":
             msg = (
                 "CRITICAL: remoteMenu has changed to true. "
