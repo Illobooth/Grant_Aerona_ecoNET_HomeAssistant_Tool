@@ -1,3 +1,4 @@
+
 """Change detection for ecoNET parameters.
 
 Compares editParams snapshots between polls, fires HA events when external
@@ -32,6 +33,12 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+# Parameters whose changes should not generate general notifications.
+# This does not exclude them from change detection, events or auto-revert.
+NOTIFICATION_EXCLUDED_PARAMETERS = {
+    "AXENREGISTER2103RW",
+}
+
 
 def _build_display_name_map() -> dict[str, str]:
     """Build API-param-name -> friendly display name from all entity definitions."""
@@ -55,6 +62,7 @@ def _friendly(param_name: str) -> str:
 
 def format_setting_change(name: str, old: Any, new: Any, *, bold: bool = False) -> str:
     """Format notification text only; never alter the raw change or write values."""
+
     def line(display: str, before: str, after: str) -> str:
         if bold:
             display = f"**{display}**"
@@ -67,8 +75,10 @@ def format_setting_change(name: str, old: Any, new: Any, *, bold: bool = False) 
             )
         return str(value)
 
-    definitions = [definition for definition in BITMASK_SELECT_DEFINITIONS.values()
-                   if definition["settings_param_name"] == name]
+    definitions = [
+        definition for definition in BITMASK_SELECT_DEFINITIONS.values()
+        if definition["settings_param_name"] == name
+    ]
     if definitions:
         before, after = _notification_integer(old), _notification_integer(new)
         if before is None or after is None or before < 0 or after < 0:
@@ -88,6 +98,7 @@ def format_setting_change(name: str, old: Any, new: Any, *, bold: bool = False) 
                 return definition["on_label"] if on else definition["off_label"]
 
             lines.append(line(definition["name"], bit_label(before), bit_label(after)))
+
         unknown = changed & ~known
         if unknown:
             lines.append(line(
@@ -98,6 +109,7 @@ def format_setting_change(name: str, old: Any, new: Any, *, bold: bool = False) 
             return "; ".join(lines)
         # A representation-only change still needs a visible raw explanation.
         return line(_friendly(name), f"Raw ({old!r})", f"Raw ({new!r})")
+
     return line(_friendly(name), value_label(old), value_label(new))
 
 
@@ -169,7 +181,9 @@ class ChangeDetector:
         except Exception:
             _LOGGER.exception("Failed to create persistent notification")
         if self._push_enabled:
-            self._hass.async_create_task(self._async_send_push(push_title, push_message))
+            self._hass.async_create_task(
+                self._async_send_push(push_title, push_message)
+            )
 
     def mark_self_write(self, param_name: str) -> None:
         """Mark a parameter (by API name) as being written by this integration."""
@@ -193,7 +207,6 @@ class ChangeDetector:
 
     def _observed_reverts(self, current: dict[str, Any]) -> set[tuple[str, str]]:
         """Attribute only the exact transition; never swallow a different value.
-
         No-change polls during the HTTP operation may precede application. Once
         it finishes, the next populated poll consumes the expectation even if
         nothing changed. Restore's legacy markers intentionally remain separate.
@@ -204,8 +217,11 @@ class ChangeDetector:
             observed = current.get(write.index)
             before = {"name": name, "value": write.before}
             target = {"name": name, "value": write.target}
-            if (previous == before and observed == target
-                    and sum(p["name"] == name for p in current.values()) == 1):
+            if (
+                previous == before
+                and observed == target
+                and sum(p["name"] == name for p in current.values()) == 1
+            ):
                 matched.add((write.index, name))
             if not write.active or observed != before:
                 self._revert_writes.pop(name, None)
@@ -217,7 +233,6 @@ class ChangeDetector:
 
     def process_edit_params(self, edit_params: dict[str, Any]) -> list[dict[str, Any]]:
         """Diff editParams.data against the previous poll and report external changes.
-
         Each returned change carries ``source``: "user" for this integration's
         own writes (including an observed manual Revert), otherwise "external".
         Only external changes fire events and notifications.
@@ -252,8 +267,16 @@ class ChangeDetector:
                 self._fire_setting_events(change)
 
         external = [c for c in changes if c["source"] == "external"]
-        if external:
-            self._notify_external_changes(external)
+
+        # Keep detecting and reporting events for excluded parameters, but omit
+        # them from the general persistent and push notification.
+        notifications = [
+            c for c in external
+            if c["name"] not in NOTIFICATION_EXCLUDED_PARAMETERS
+        ]
+        if notifications:
+            self._notify_external_changes(notifications)
+
         return changes
 
     def _classify(
@@ -286,7 +309,9 @@ class ChangeDetector:
 
     def _notify_external_changes(self, changes: list[dict[str, Any]]) -> None:
         bold = [
-            "- " + format_setting_change(c["name"], c["old_value"], c["new_value"], bold=True)
+            "- " + format_setting_change(
+                c["name"], c["old_value"], c["new_value"], bold=True
+            )
             for c in changes
         ]
         plain = [
@@ -312,7 +337,6 @@ class ChangeDetector:
         """
         if not sys_params:
             return []
-
         if self._previous_sys_params is None:
             self._previous_sys_params = deepcopy(sys_params)
             _LOGGER.info("Change detector: initial sysParams snapshot captured")
@@ -337,7 +361,9 @@ class ChangeDetector:
         self._previous_sys_params = deepcopy(sys_params)
         return changes
 
-    def _report_sys_param_change(self, key: str, old_value: Any, new_value: Any) -> None:
+    def _report_sys_param_change(
+        self, key: str, old_value: Any, new_value: Any,
+    ) -> None:
         critical = key in CRITICAL_SYS_PARAMS
         _LOGGER.log(
             logging.CRITICAL if critical else logging.INFO,
@@ -349,27 +375,30 @@ class ChangeDetector:
             "new_value": new_value,
             "severity": "critical" if critical else "info",
         })
-
         if key == "remoteMenu" and str(new_value).lower() == "true":
             msg = (
                 "CRITICAL: remoteMenu has changed to true. "
                 "RM API endpoints may now be available. Investigate immediately."
             )
-            self._alert("remote_menu_alert", "EcoNet Grant - Remote Menu ENABLED",
-                        f"**{msg}**", "URGENT: EcoNet Remote Menu", msg)
-
+            self._alert(
+                "remote_menu_alert", "EcoNet Grant - Remote Menu ENABLED",
+                f"**{msg}**", "URGENT: EcoNet Remote Menu", msg,
+            )
         if key == "alarms":
             msg = f"Alarm state changed: {new_value}"
-            self._alert("alarm_change", "EcoNet Grant - Alarm Change",
-                        msg, "EcoNet: Alarm Change", msg)
-
+            self._alert(
+                "alarm_change", "EcoNet Grant - Alarm Change",
+                msg, "EcoNet: Alarm Change", msg,
+            )
         if critical:
             msg = (
                 f"CRITICAL: {key} changed from {old_value} to {new_value}. "
                 "This should never happen -- investigate immediately."
             )
-            self._alert(f"critical_{key}", "EcoNet Grant - Critical System Change",
-                        f"**{msg}**", "URGENT: EcoNet Critical Change", msg)
+            self._alert(
+                f"critical_{key}", "EcoNet Grant - Critical System Change",
+                f"**{msg}**", "URGENT: EcoNet Critical Change", msg,
+            )
 
 
 def _extract_values(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
