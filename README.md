@@ -13,7 +13,7 @@ Released through GitHub Releases and installed through the Home Assistant **Mark
 
 ## What Works
 
-The integration currently creates **22 sensors**, **24 number entities**, **21 select entities**, and **1 button entity**.
+The integration currently creates **up to 30 sensors**, **24 number entities**, **21 select entities**, and **1 button entity**. The **8 additional performance sensors** are optional and appear when valid EcoNET24 cloud credentials are configured.
 
 ### Operational Sensors (13, polled every 5 minutes from `regParams`)
 
