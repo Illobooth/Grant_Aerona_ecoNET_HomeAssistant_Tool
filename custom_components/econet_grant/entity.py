@@ -1,3 +1,4 @@
+
 """Shared runtime data and entity base classes for EcoNet Grant Aerona."""
 
 from __future__ import annotations
@@ -27,7 +28,11 @@ if TYPE_CHECKING:
     from .api import EconetApi
     from .auto_revert import AutoRevert
     from .change_detector import ChangeDetector
-    from .coordinator import EconetFastCoordinator, EconetSlowCoordinator
+    from .coordinator import (
+        EconetCloudCoordinator,
+        EconetFastCoordinator,
+        EconetSlowCoordinator,
+    )
     from .database import EconetDatabase
     from .revert import RevertActions
 
@@ -45,6 +50,7 @@ class EconetRuntimeData:
     change_detector: ChangeDetector
     revert_actions: RevertActions
     auto_revert: AutoRevert | None = None
+    cloud_coordinator: EconetCloudCoordinator | None = None
 
 
 type EconetConfigEntry = ConfigEntry[EconetRuntimeData]

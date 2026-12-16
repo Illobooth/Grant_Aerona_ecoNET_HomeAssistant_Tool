@@ -1,3 +1,4 @@
+
 """Sensor platform for EcoNet Grant Aerona."""
 
 from __future__ import annotations
@@ -5,7 +6,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity, SensorEntityDescription
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -25,6 +31,79 @@ from .database import EconetDatabase
 from .entity import EconetConfigEntry, EconetEntity, is_safe_mode
 
 
+# EcoNET24 getParm parameter IDs.
+#
+# Values are divided by 100 where the EcoNET24 app displays two decimal
+# places. Parameters 55 and 56 deliberately retain the app's kW units;
+# their underlying meaning/unit should not be inferred from their labels.
+CLOUD_SENSOR_DEFINITIONS: dict[str, dict[str, Any]] = {
+    "52": {
+        "name": "Total Energy Consumption DHW",
+        "unit": "kWh",
+        "device_class": SensorDeviceClass.ENERGY,
+        "state_class": SensorStateClass.TOTAL_INCREASING,
+        "scale": 100,
+        "precision": 2,
+    },
+    "53": {
+        "name": "Total Energy Consumption CH",
+        "unit": "kWh",
+        "device_class": SensorDeviceClass.ENERGY,
+        "state_class": SensorStateClass.TOTAL_INCREASING,
+        "scale": 100,
+        "precision": 2,
+    },
+    "55": {
+        "name": "Total DHW Heating Power",
+        "unit": "kW",
+        "device_class": None,
+        "state_class": None,
+        "scale": 100,
+        "precision": 2,
+    },
+    "56": {
+        "name": "Total CH Heating Power",
+        "unit": "kW",
+        "device_class": None,
+        "state_class": None,
+        "scale": 100,
+        "precision": 2,
+    },
+    "58": {
+        "name": "Electrical Power",
+        "unit": "W",
+        "device_class": SensorDeviceClass.POWER,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "scale": 1,
+        "precision": 0,
+    },
+    "59": {
+        "name": "Heating Power",
+        "unit": "W",
+        "device_class": SensorDeviceClass.POWER,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "scale": 1,
+        "precision": 0,
+    },
+    "5B": {
+        "name": "COP",
+        "unit": None,
+        "device_class": None,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "scale": 100,
+        "precision": 2,
+    },
+    "5C": {
+        "name": "SCOP",
+        "unit": None,
+        "device_class": None,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "scale": 100,
+        "precision": 2,
+    },
+}
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: EconetConfigEntry,
@@ -32,7 +111,12 @@ async def async_setup_entry(
 ) -> None:
     """Set up sensor entities from a config entry."""
     data = entry.runtime_data
-    fast, slow, api, db = data.fast_coordinator, data.slow_coordinator, data.api, data.database
+    fast, slow, api, db = (
+        data.fast_coordinator,
+        data.slow_coordinator,
+        data.api,
+        data.database,
+    )
     version = (await async_get_integration(hass, DOMAIN)).version
 
     entities: list[SensorEntity] = [
@@ -43,10 +127,30 @@ async def async_setup_entry(
         EconetTilesSensor(fast, api, _description(key, defn), defn)
         for key, defn in TILES_SENSOR_DEFINITIONS.items()
     ]
+
+    # Cloud sensors are only created when EcoNET24 credentials were configured.
+    # They use the same physical-device identity as the local controller.
+    if data.cloud_coordinator is not None:
+        entities += [
+            EconetCloudSensor(
+                data.cloud_coordinator,
+                api,
+                key,
+                defn,
+            )
+            for key, defn in CLOUD_SENSOR_DEFINITIONS.items()
+        ]
+
     entities += [
-        EconetPollTimeSensor(fast, api, "last_reading", "Last Sensor Poll", "mdi:clock-check"),
         EconetPollTimeSensor(
-            slow, api, "last_settings_check", "Last Settings Check", "mdi:clock-alert",
+            fast, api, "last_reading", "Last Sensor Poll", "mdi:clock-check"
+        ),
+        EconetPollTimeSensor(
+            slow,
+            api,
+            "last_settings_check",
+            "Last Settings Check",
+            "mdi:clock-alert",
         ),
         EconetSettingsVersionSensor(fast, api),
         EconetDatabaseSizeSensor(fast, api, db),
@@ -102,7 +206,7 @@ class EconetSensor(EconetEntity, SensorEntity):
 
 
 class EconetTilesSensor(EconetEntity, SensorEntity):
-    """A reading from regParams.tilesParams[i][0][0][0] or schemaParams[key][0][0][0]."""
+    """A reading from tilesParams or schemaParams."""
 
     def __init__(
         self,
@@ -137,6 +241,45 @@ class EconetTilesSensor(EconetEntity, SensorEntity):
             lookup = str(value) if self._source == "tilesParams" else value
             return self._value_map.get(lookup, str(value))
         return value
+
+
+class EconetCloudSensor(EconetEntity, SensorEntity):
+    """A read-only performance reading from EcoNET24 getParm."""
+
+    def __init__(
+        self,
+        coordinator: Any,
+        api: EconetApi,
+        parameter_id: str,
+        defn: dict[str, Any],
+    ) -> None:
+        super().__init__(coordinator, api, f"cloud_{parameter_id}")
+
+        self._parameter_id = parameter_id
+        self._scale = defn["scale"]
+
+        self.entity_description = SensorEntityDescription(
+            key=f"cloud_{parameter_id}",
+            name=defn["name"],
+            device_class=defn["device_class"],
+            native_unit_of_measurement=defn["unit"],
+            state_class=defn["state_class"],
+            suggested_display_precision=defn["precision"],
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the cloud value with its confirmed display scaling."""
+        parameters = self.coordinator.data or {}
+        value = parameters.get(self._parameter_id)
+
+        if value is None:
+            return None
+
+        try:
+            return float(value) / self._scale
+        except (TypeError, ValueError, ZeroDivisionError):
+            return None
 
 
 # ------------------------------------------------------------------
@@ -286,12 +429,7 @@ class EconetRecentChangesSensor(EconetDiagnosticEntity):
 
 
 class EconetLastSnapshotSensor(EconetDiagnosticEntity):
-    """When the 'Default' settings snapshot was last taken.
-
-    Refreshed at start-up, as soon as a backup completes, and on each poll
-    (which also catches files changed outside HA). The file is read in the
-    executor, never on the event loop.
-    """
+    """When the 'Default' settings snapshot was last taken."""
 
     _attr_name = "Last Default Snapshot"
     _attr_icon = "mdi:content-save-check"
@@ -336,11 +474,7 @@ class EconetLastSnapshotSensor(EconetDiagnosticEntity):
 
 
 class EconetIntegrationVersionSensor(EconetDiagnosticEntity):
-    """The integration version Home Assistant is actually running (manifest.json).
-
-    Lets the dashboard show the live version, and reveals a pending restart
-    after a Marketplace (HACS) update.
-    """
+    """The integration version Home Assistant is actually running."""
 
     _attr_name = "Integration Version"
     _attr_icon = "mdi:tag"
@@ -356,10 +490,7 @@ class EconetIntegrationVersionSensor(EconetDiagnosticEntity):
 
 
 class EconetControllerAddressSensor(EconetDiagnosticEntity):
-    """The saved controller address, so a dead connection is easy to diagnose.
-
-    Address only: never the username or password.
-    """
+    """The saved controller address, so a dead connection is easy to diagnose."""
 
     _attr_name = "Controller Address"
     _attr_icon = "mdi:ip-network"

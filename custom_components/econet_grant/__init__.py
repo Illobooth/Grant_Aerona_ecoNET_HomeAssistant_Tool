@@ -1,3 +1,4 @@
+
 """EcoNet Grant Aerona integration for Home Assistant.
 
 The integration reports setting changes. Manual Revert needs an explicit owner
@@ -11,17 +12,25 @@ import logging
 from pathlib import Path
 from typing import Any
 
+import aiohttp
+
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.aiohttp_client import (
+    async_create_clientsession,
+    async_get_clientsession,
+)
 
 from . import discovery, outage_alert
 from .api import AuthError, EconetApi, make_api
 from .auto_revert import AutoRevert
 from .change_detector import ChangeDetector
+from .cloud_api import EcoNetCloudApi
 from .const import (
+    CONF_CLOUD_PASSWORD,
+    CONF_CLOUD_USERNAME,
     CONF_HOST,
     CONF_PASSWORD,
     CONF_RETENTION_DAYS,
@@ -30,7 +39,11 @@ from .const import (
     DATABASE_FILENAME,
     DOMAIN,
 )
-from .coordinator import EconetFastCoordinator, EconetSlowCoordinator
+from .coordinator import (
+    EconetCloudCoordinator,
+    EconetFastCoordinator,
+    EconetSlowCoordinator,
+)
 from .database import EconetDatabase
 from .entity import EconetConfigEntry, EconetRuntimeData
 from .follow import async_schedule_follow_retry
@@ -47,12 +60,10 @@ PLATFORMS: list[Platform] = [
     Platform.BUTTON,
 ]
 
-# regParams counters that change when the controller's settings change.
 VERSION_KEYS = ("settingsVer", "editableParamsVer", "schedulesVer")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: EconetConfigEntry) -> bool:
-    """Set up EcoNet Grant Aerona from a config entry."""
     await outage_alert.async_load(hass)
     api = await _async_connect(hass, entry)
 
@@ -60,6 +71,48 @@ async def async_setup_entry(hass: HomeAssistant, entry: EconetConfigEntry) -> bo
     slow = EconetSlowCoordinator(hass, api, entry)
     await fast.async_config_entry_first_refresh()
     await slow.async_config_entry_first_refresh()
+
+    # EcoNET24 is optional. Keep it separate from the local controller
+    # connection so cloud authentication or availability cannot interrupt
+    # the existing local integration.
+    cloud_coordinator: EconetCloudCoordinator | None = None
+    cloud_username = entry.options.get(CONF_CLOUD_USERNAME)
+    cloud_password = entry.options.get(CONF_CLOUD_PASSWORD)
+
+    if cloud_username and cloud_password:
+        if api.uid:
+            try:
+                cloud_session = async_create_clientsession(
+                    hass,
+                    cookie_jar=aiohttp.CookieJar(),
+                )
+                cloud_api = EcoNetCloudApi(
+                    cloud_session,
+                    cloud_username,
+                    cloud_password,
+                    api.uid,
+                )
+                cloud_coordinator = EconetCloudCoordinator(
+                    hass,
+                    cloud_api,
+                    entry,
+                )
+                _LOGGER.debug("EcoNET24 cloud performance sensors enabled")
+            except Exception:
+                # A problem creating the optional cloud client must not
+                # prevent the local integration from loading.
+                _LOGGER.exception("Could not initialise the EcoNET24 cloud client")
+                cloud_coordinator = None
+        else:
+            _LOGGER.warning(
+                "EcoNET24 cloud sensors were not enabled because the "
+                "local controller did not provide a device UID"
+            )
+    else:
+        _LOGGER.debug(
+            "EcoNET24 cloud sensors are disabled because cloud credentials "
+            "have not both been configured"
+        )
 
     db = EconetDatabase(Path(hass.config.config_dir) / DATABASE_FILENAME)
     await db.async_setup(hass)
@@ -73,7 +126,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: EconetConfigEntry) -> bo
     await auto_revert.async_load()
     entry.async_on_unload(auto_revert.close)
     revert_actions.auto_revert = auto_revert
-    data = EconetRuntimeData(api, fast, slow, db, change_detector, revert_actions, auto_revert)
+
+    data = EconetRuntimeData(
+        api,
+        fast,
+        slow,
+        db,
+        change_detector,
+        revert_actions,
+        auto_revert,
+        cloud_coordinator=cloud_coordinator,
+    )
 
     await _async_record_baseline(hass, data)
     entry.async_on_unload(fast.async_add_listener(_fast_update_listener(hass, data)))
@@ -81,6 +144,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: EconetConfigEntry) -> bo
     entry.runtime_data = data
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Start the optional cloud refresh in the background. Its first request
+    # must not delay setup of the local integration.
+    if cloud_coordinator is not None:
+        entry.async_create_background_task(
+            hass,
+            cloud_coordinator.async_refresh(),
+            "econet_grant_cloud_initial_refresh",
+        )
+
     entry.async_create_background_task(
         hass,
         discovery.async_register_controller_mac(hass, entry, api),
@@ -94,12 +167,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: EconetConfigEntry) -> bo
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EconetConfigEntry) -> bool:
-    """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: EconetConfigEntry) -> None:
-    """Drop the unreachable-controller issue along with the entry."""
     hass.data.get(f"{DOMAIN}_connection_failures", {}).pop(entry.entry_id, None)
     hass.data.get(f"{DOMAIN}_follow_locks", {}).pop(entry.entry_id, None)
     hass.data.get(f"{DOMAIN}_follow_logged", {}).pop(entry.entry_id, None)
@@ -108,7 +179,6 @@ async def async_remove_entry(hass: HomeAssistant, entry: EconetConfigEntry) -> N
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: EconetConfigEntry) -> None:
-    """Reload so changed polling/notification options take effect immediately."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -116,11 +186,12 @@ async def _async_connect(hass: HomeAssistant, entry: EconetConfigEntry) -> Econe
     host = entry.data[CONF_HOST]
     try:
         api = await make_api(
-            async_get_clientsession(hass), host,
-            entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD],
+            async_get_clientsession(hass),
+            host,
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
         )
     except AuthError as err:
-        # The controller answered, so it is reachable: clear any stale outage.
         async_report_success(hass, entry)
         raise ConfigEntryAuthFailed("Invalid credentials") from err
     except Exception as err:
@@ -132,7 +203,6 @@ async def _async_connect(hass: HomeAssistant, entry: EconetConfigEntry) -> Econe
 
 
 async def _async_record_baseline(hass: HomeAssistant, data: EconetRuntimeData) -> None:
-    """Seed change detection and record the first poll of each endpoint."""
     fast_data, slow_data = data.fast_coordinator.data, data.slow_coordinator.data
     if slow_data:
         edit_params = slow_data.get("editParams", {})
@@ -149,11 +219,6 @@ async def _async_record_baseline(hass: HomeAssistant, data: EconetRuntimeData) -
 
 
 def _fast_update_listener(hass: HomeAssistant, data: EconetRuntimeData):
-    """Record readings; refresh settings early when a version counter moves.
-
-    This is what makes guest changes visible within one fast poll (~5 min)
-    rather than waiting for the slow settings poll.
-    """
     fast, slow = data.fast_coordinator, data.slow_coordinator
     last: dict[str, Any] = {key: (fast.data or {}).get(key) for key in VERSION_KEYS}
 
@@ -166,7 +231,12 @@ def _fast_update_listener(hass: HomeAssistant, data: EconetRuntimeData):
         for key in VERSION_KEYS:
             new = fast.data.get(key)
             if new is not None and new != last[key]:
-                _LOGGER.info("%s changed: %s -> %s, refreshing settings", key, last[key], new)
+                _LOGGER.info(
+                    "%s changed: %s -> %s, refreshing settings",
+                    key,
+                    last[key],
+                    new,
+                )
                 last[key] = new
                 changed = True
         if changed:
@@ -176,7 +246,6 @@ def _fast_update_listener(hass: HomeAssistant, data: EconetRuntimeData):
 
 
 def _slow_update_listener(hass: HomeAssistant, data: EconetRuntimeData):
-    """Run change detection, offer manual Revert actions and record settings."""
     slow, db, detector = data.slow_coordinator, data.database, data.change_detector
 
     @callback
@@ -192,7 +261,8 @@ def _slow_update_listener(hass: HomeAssistant, data: EconetRuntimeData):
             data.revert_actions.observe(edit_params, changes)
             if data.auto_revert is not None:
                 hass.async_create_task(
-                    data.auto_revert.async_observe(edit_params, slow.data_started_at))
+                    data.auto_revert.async_observe(edit_params, slow.data_started_at)
+                )
             for change in changes:
                 source = change.get("source", "external")
                 hass.async_create_task(db.async_log_change(hass, change, source))

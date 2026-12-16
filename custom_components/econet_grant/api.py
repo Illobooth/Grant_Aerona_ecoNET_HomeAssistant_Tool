@@ -1,3 +1,4 @@
+
 """REST API client for the ecoNET device."""
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ class AuthError(Exception):
 
 
 class WriteCancelled(Exception):
-    """An ``authorise`` guard refused a request; nothing was sent. Never retried."""
+    """An authorise guard refused a request; nothing was sent. Never retried."""
 
 
 Authorise = Callable[[], bool]
@@ -51,8 +52,9 @@ class EconetClient:
             host = f"http://{host}"
         self._host = host.rstrip("/")
         self._session = session
-        # Equivalent to aiohttp.BasicAuth (latin-1), which aiohttp 4 removes.
-        token = base64.b64encode(f"{username}:{password}".encode("latin1")).decode()
+        token = base64.b64encode(
+            f"{username}:{password}".encode("latin1")
+        ).decode()
         self._headers = {"Authorization": f"Basic {token}"}
         self._timeout = ClientTimeout(total=API_TIMEOUT)
         self._request_lock = asyncio.Lock()
@@ -66,26 +68,22 @@ class EconetClient:
         return f"{self._host}{API_BASE_PATH}/{endpoint}"
 
     async def _throttled_get(
-        self, url: str, params: dict[str, str] | None = None,
+        self,
+        url: str,
+        params: dict[str, str] | None = None,
         authorise: Authorise | None = None,
     ) -> tuple[int, dict[str, Any] | None]:
-        """Execute a single GET, serialized and throttled.
-
-        Only one request is in-flight at a time (lock), and at least
-        MIN_REQUEST_GAP seconds elapse between consecutive requests.
-        Raises AuthError on 401, asyncio.TimeoutError on timeout.
-        Returns (status_code, parsed_json_or_None).
-
-        ``authorise`` (optional) is evaluated synchronously after the lock and
-        the gap, immediately before the send; False raises WriteCancelled and
-        sends nothing.
-        """
+        """Execute a single GET, serialized and throttled."""
         async with self._request_lock:
-            gap = MIN_REQUEST_GAP - (time.monotonic() - self._last_request_at)
+            gap = MIN_REQUEST_GAP - (
+                time.monotonic() - self._last_request_at
+            )
             if gap > 0:
                 await asyncio.sleep(gap)
+
             if authorise is not None and not authorise():
                 raise WriteCancelled(url)
+
             try:
                 kwargs: dict[str, Any] = {
                     "headers": self._headers,
@@ -93,6 +91,7 @@ class EconetClient:
                 }
                 if params:
                     kwargs["params"] = params
+
                 async with self._session.get(url, **kwargs) as resp:
                     if resp.status == 401:
                         raise AuthError(f"Unauthorized: {url}")
@@ -103,31 +102,43 @@ class EconetClient:
                 self._last_request_at = time.monotonic()
 
     async def get(
-        self, endpoint: str, params: dict[str, str] | None = None,
+        self,
+        endpoint: str,
+        params: dict[str, str] | None = None,
         authorise: Authorise | None = None,
     ) -> dict[str, Any] | None:
-        """GET an endpoint, retrying only on timeout. Returns parsed JSON or None.
-
-        A non-200 response returns None at once; AuthError and WriteCancelled
-        propagate (the guard is re-checked before every attempt).
-        """
+        """GET an endpoint, retrying only on timeout."""
         url = self._url(endpoint)
+
         for attempt in range(1, API_MAX_RETRIES + 1):
             try:
-                status, data = await self._throttled_get(url, params, authorise)
+                status, data = await self._throttled_get(
+                    url, params, authorise
+                )
             except asyncio.TimeoutError:
                 _LOGGER.warning(
                     "Timeout fetching %s (attempt %d/%d)",
-                    url, attempt, API_MAX_RETRIES,
+                    url,
+                    attempt,
+                    API_MAX_RETRIES,
                 )
                 continue
+
             if data is None:
                 _LOGGER.warning(
                     "HTTP %s from %s (attempt %d/%d)",
-                    status, url, attempt, API_MAX_RETRIES,
+                    status,
+                    url,
+                    attempt,
+                    API_MAX_RETRIES,
                 )
             return data
-        _LOGGER.error("Failed to fetch %s after %d attempts", url, API_MAX_RETRIES)
+
+        _LOGGER.error(
+            "Failed to fetch %s after %d attempts",
+            url,
+            API_MAX_RETRIES,
+        )
         return None
 
 
@@ -167,39 +178,56 @@ class EconetApi:
     # --- Read endpoints ---
 
     async def fetch_reg_params(self) -> dict[str, Any] | None:
-        """Fetch live readings (temperatures, performance, state)."""
+        """Fetch live readings."""
         return await self._client.get(API_REG_PARAMS)
 
+    async def fetch_reg_params_data(self) -> dict[str, Any] | None:
+        """TEMPORARY: probe the read-only regParamsData endpoint."""
+        return await self._client.get("regParamsData")
+
     async def fetch_edit_params(
-        self, authorise: Authorise | None = None,
+        self,
+        authorise: Authorise | None = None,
     ) -> dict[str, Any] | None:
         """Fetch all editable parameters with min/max/value."""
         if authorise is None:
             return await self._client.get(API_EDIT_PARAMS)
-        return await self._client.get(API_EDIT_PARAMS, authorise=authorise)
+        return await self._client.get(
+            API_EDIT_PARAMS,
+            authorise=authorise,
+        )
 
     async def fetch_sys_params(self) -> dict[str, Any] | None:
-        """Fetch system info (controller ID, firmware, alarms, etc.)."""
+        """Fetch system info."""
         return await self._client.get(API_SYS_PARAMS)
 
     # --- Write endpoints ---
 
     async def set_param(
-        self, param_name: str, value: float | int,
+        self,
+        param_name: str,
+        value: float | int,
         authorise: Authorise | None = None,
     ) -> bool:
-        """Set a parameter by name via /econet/newParam (the only write path).
-
-        True means the controller acknowledged the exact name/value, not that a
-        later poll has confirmed the change. ``authorise`` (auto-revert only)
-        may cancel before any attempt; then WriteCancelled is raised.
-        """
-        params = {"newParamName": param_name, "newParamValue": str(value)}
+        """Set a parameter via /econet/newParam."""
+        params = {
+            "newParamName": param_name,
+            "newParamValue": str(value),
+        }
         if authorise is None:
             data = await self._client.get(API_NEW_PARAM, params)
         else:
-            data = await self._client.get(API_NEW_PARAM, params, authorise=authorise)
-        return _check_write_result(data, param_name, value, expected_name=param_name)
+            data = await self._client.get(
+                API_NEW_PARAM,
+                params,
+                authorise=authorise,
+            )
+        return _check_write_result(
+            data,
+            param_name,
+            value,
+            expected_name=param_name,
+        )
 
     async def test_connection(self) -> bool:
         """Quick connectivity and auth check."""
@@ -211,49 +239,82 @@ class EconetApi:
 
 
 def _check_write_result(
-    data: dict | None, label: str, value: Any, *, expected_name: str | None = None,
+    data: dict | None,
+    label: str,
+    value: Any,
+    *,
+    expected_name: str | None = None,
 ) -> bool:
-    """Validate an API acknowledgement, not a poll-confirmed physical change."""
+    """Validate an API acknowledgement."""
     if not isinstance(data, dict) or data.get("result") != "OK":
-        _LOGGER.error("Failed to set %s = %s, response: %s", label, value, data)
-        return False
-    if expected_name is not None and "paramName" in data and data["paramName"] != expected_name:
-        _LOGGER.warning(
-            "Write response name mismatch for %s = %s: paramName=%r",
-            label, value, data["paramName"],
+        _LOGGER.error(
+            "Failed to set %s = %s, response: %s",
+            label,
+            value,
+            data,
         )
         return False
+
+    if (
+        expected_name is not None
+        and "paramName" in data
+        and data["paramName"] != expected_name
+    ):
+        _LOGGER.warning(
+            "Write response name mismatch for %s = %s: paramName=%r",
+            label,
+            value,
+            data["paramName"],
+        )
+        return False
+
     if "paramValue" in data:
         try:
             reported = Decimal(str(data["paramValue"]))
             requested = Decimal(str(value))
-            matches = reported.is_finite() and requested.is_finite() and reported == requested
+            matches = (
+                reported.is_finite()
+                and requested.is_finite()
+                and reported == requested
+            )
         except InvalidOperation:
             matches = False
+
         if not matches:
             _LOGGER.warning(
                 "Write response value mismatch for %s = %s: paramValue=%r",
-                label, value, data["paramValue"],
+                label,
+                value,
+                data["paramValue"],
             )
             return False
-    missing = [field for field in ("paramName", "paramValue") if field not in data]
+
+    missing = [
+        field
+        for field in ("paramName", "paramValue")
+        if field not in data
+    ]
     if missing:
         _LOGGER.warning(
-            "Write response for %s = %s is missing %s; accepting API OK "
-            "without full response validation",
-            label, value, ", ".join(missing),
+            "Write response for %s = %s is missing %s",
+            label,
+            value,
+            ", ".join(missing),
         )
+
     _LOGGER.info(
-        "API acknowledged write for %s = %s: paramName=%r, paramValue=%r "
-        "(not poll-confirmed)",
-        label, value, data.get("paramName", "<missing>"),
-        data.get("paramValue", "<missing>"),
+        "API acknowledged write for %s = %s",
+        label,
+        value,
     )
     return True
 
 
 async def make_api(
-    session: ClientSession, host: str, username: str, password: str
+    session: ClientSession,
+    host: str,
+    username: str,
+    password: str,
 ) -> EconetApi:
     """Factory: create and initialise the API client."""
     client = EconetClient(host, username, password, session)
