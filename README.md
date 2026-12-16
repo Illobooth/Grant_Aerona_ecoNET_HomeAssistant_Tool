@@ -19,19 +19,19 @@ The integration currently creates local operational and diagnostic sensors, with
 
 | Entity | Source | Description |
 |---|---|---|
-| Outdoor Temperature | `curr.GrantOutdoorTemp` | Outdoor air temperature from the heat pump |
-| Flow Temperature | `curr.GrantOutgoingTemp` | Water flow temperature |
-| Return Temperature | `curr.GrantReturnTemp` | Water return temperature |
+| Outdoor Temperature | `curr.GrantOutdoorTemp` / `curr.AxenOutdoorTemp` | Outdoor air temperature from the heat pump |
+| Flow Temperature | `curr.GrantOutgoingTemp` / `curr.AxenOutgoingTemp` | Water flow temperature |
+| Return Temperature | `curr.GrantReturnTemp` / `curr.AxenReturnTemp` | Water return temperature |
 | HW Temperature | `curr.TempCWU` | Hot-water tank temperature |
 | CH Thermostat | `curr.Circuit1thermostat` | Central-heating room thermostat reading |
 | Weather Temperature | `curr.TempWthr` | Weather-compensation sensor |
 | Buffer Temp (Lower) | `curr.TempBuforDown` | Lower buffer-tank temperature |
 | Heat Exchanger Temp | `curr.TempClutch` | Heat-exchanger/clutch temperature |
 | Heat Source Preset Temp | `curr.HeatSourceCalcPresetTemp` | Calculated target flow temperature |
-| Compressor Frequency | `curr.GrantCompressorFreq` | Compressor operating frequency (Hz) |
-| Pump Speed | `curr.GrantPumpSpeed` | Main circulation-pump speed (rpm) |
+| Compressor Frequency | `curr.GrantCompressorFreq` / `curr.AxenCompressorFreq` | Compressor operating frequency (Hz) |
+| Pump Speed | `curr.GrantPumpSpeed` / `curr.AxenUpperPump` | Main circulation-pump speed (rpm) |
 | Fan Speed | `tilesParams[3]` | Outdoor-unit fan speed (rpm) |
-| System Demand | `schemaParams.reakcja_termostat1` | Heating / No Demand status |
+| Thermostat Demand | `schemaParams.reakcja_termostat1` | Heating / No Demand status |
 
 Nine additional diagnostic sensors report the last sensor poll, last settings check, settings version, SQLite database size, safe-mode state, Remote Menu state, changes detected in the last 24 hours, the last Default snapshot, and the integration version actually running.
 
