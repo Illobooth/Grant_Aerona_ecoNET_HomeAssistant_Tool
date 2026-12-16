@@ -351,6 +351,26 @@ If the connection succeeds, you'll see a new device called **Grant Aerona Heat P
 
 > **Note:** These are the local device credentials, not your econet24.com cloud account.
 
+#### Optional: EcoNET24 Cloud Performance Sensors
+
+The integration can optionally connect to the EcoNET24 cloud service to retrieve additional heat pump performance and energy readings.
+
+To enable these sensors:
+
+1. Go to **Settings > Devices & Services**.
+2. Open **EcoNet Grant Aerona**.
+3. Select **Configure**.
+4. Enter your EcoNET24 account username and password in the cloud credential fields.
+5. Save the options.
+
+These are the credentials used to sign in to the EcoNET24 online service, not the local ecoNET controller credentials.
+
+Both cloud credentials must be supplied for the cloud connection to be enabled. Leaving them blank keeps the integration operating with its local data source only.
+
+The cloud connection is **read-only**. It retrieves performance data and does not send commands or change heat pump settings.
+
+Cloud polling runs independently at five-minute intervals. If the cloud service is unavailable or authentication fails, cloud sensor updates may fail, but the local controller integration continues to operate independently.
+
 If you set up InfluxDB in Step 3, data will start flowing into the `econet_grant` database within seconds of the first sensor poll.
 
 #### Settings polling interval
