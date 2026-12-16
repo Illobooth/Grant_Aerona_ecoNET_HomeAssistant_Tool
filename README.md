@@ -35,6 +35,17 @@ The integration currently creates **up to 30 sensors**, **24 number entities**, 
 
 Nine additional diagnostic sensors report the last sensor poll, last settings check, settings version, SQLite database size, safe-mode state, Remote Menu state, changes detected in the last 24 hours, the last Default snapshot, and the integration version actually running.
 
+### Sensor and Parameter Fixes
+
+The integration includes corrections and additional parameter mappings for AXEN-based Grant controllers:
+
+- Added alternative AXEN sensor identifiers for outdoor temperature, flow temperature, return temperature, compressor frequency and pump speed.
+- Renamed the `SystemDemand` tile sensor to **Thermostat Demand** for clearer identification.
+- Corrected the automatic operating mode option mapping.
+- Corrected the heat pump mode entity to use the `AxenWorkState` parameter (`1133`).
+- Added `AXENREGISTER72`, `AXENREGISTER1238` and `AXENREGISTER64` to the volatile parameter exclusions to prevent unnecessary change detection and history entries.
+- Updated the `Circuit1thermostat` sensor to treat the controller value `999` as unavailable rather than displaying it as a valid reading.
+
 ### Cloud Performance Sensors (8, optional)
 
 These sensors use a separate authenticated connection to the EcoNET24 cloud service. They provide additional energy and performance readings that are not available through the local operational sensor endpoint.
