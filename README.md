@@ -35,6 +35,29 @@ The integration currently creates **up to 30 sensors**, **24 number entities**, 
 
 Nine additional diagnostic sensors report the last sensor poll, last settings check, settings version, SQLite database size, safe-mode state, Remote Menu state, changes detected in the last 24 hours, the last Default snapshot, and the integration version actually running.
 
+### Cloud Performance Sensors (8, optional)
+
+These sensors use a separate authenticated connection to the EcoNET24 cloud service. They provide additional energy and performance readings that are not available through the local operational sensor endpoint.
+
+Cloud sensors are polled every **5 minutes**.
+
+| Sensor | ecoNET24 Parameter | Unit | Description |
+|---|---|---|---|
+| Total DHW Energy Consumption | `52` | kWh | Total reported energy consumption for domestic hot water |
+| Total CH Energy Consumption | `53` | kWh | Total reported energy consumption for central heating |
+| Total DHW Heating Power | `55` | kW | DHW heating power value reported by ecoNET24 |
+| Total CH Heating Power | `56` | kW | Central-heating power value reported by ecoNET24 |
+| Electrical Power | `58` | W | Reported electrical power |
+| Heating Power | `59` | W | Reported heating output power |
+| COP | `5B` | — | Coefficient of Performance |
+| SCOP | `5C` | — | Seasonal Coefficient of Performance |
+
+Energy values are scaled from the raw cloud API response into kWh. COP and SCOP values are scaled to their displayed decimal values.
+
+These sensors are created only when both EcoNET24 credentials are configured. They share the existing heat pump device in Home Assistant but use a separate cloud coordinator and connection.
+
+The cloud connection is **read-only** and does not send commands or modify heat pump settings.
+
 ### Writable Number Entities (24, from `editParams`)
 
 | Entity | Param Index | Range |
