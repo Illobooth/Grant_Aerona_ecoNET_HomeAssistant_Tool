@@ -37,6 +37,7 @@ _LOGGER = logging.getLogger(__name__)
 # Parameters whose changes should not generate general notifications.
 # This does not exclude them from change detection, events or auto-revert.
 NOTIFICATION_EXCLUDED_PARAMETERS = {
+    "AXENREGISTER2101RW",
     "AXENREGISTER2103RW",
 }
 
