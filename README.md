@@ -37,14 +37,25 @@ Nine additional diagnostic sensors report the last sensor poll, last settings ch
 
 ### Sensor and Parameter Fixes
 
-The integration includes corrections and additional parameter mappings for AXEN-based Grant controllers:
+The integration includes corrections and additional parameter mappings for Grant controllers:
 
 - Added alternative AXEN sensor identifiers for outdoor temperature, flow temperature, return temperature, compressor frequency and pump speed.
 - Renamed the `SystemDemand` tile sensor to **Thermostat Demand** for clearer identification.
 - Corrected the automatic operating mode option mapping.
-- Corrected the heat pump mode entity to use the `AxenWorkState` parameter (`1133`).
+- Added backward compatibility for the **Heat Pump Mode** selector:
+  - Newer AXEN-based controllers expose the `AxenWorkState` parameter.
+  - Older Grant controllers may expose the equivalent `GrantWorkState` parameter.
+  - The integration identifies the available parameter by name and uses the controller-reported parameter index and name when reading and writing.
+  - Both parameter names map to the same Home Assistant entity and the same Off, On and Schedule options.
+  - The integration does not assume that older controllers use the newer controller's parameter index. If a unique matching parameter cannot be found, it fails safely rather than guessing.
 - Added `AXENREGISTER72`, `AXENREGISTER1238` and `AXENREGISTER64` to the volatile parameter exclusions to prevent unnecessary change detection and history entries.
 - Updated the `Circuit1thermostat` sensor to treat the controller value `999` as unavailable rather than displaying it as a valid reading.
+
+### Change Notification Improvements
+
+- Excluded `AXENREGISTER2101RW` and `AXENREGISTER2103RW` from general external-change notifications to reduce unnecessary alerts.
+- Both parameters remain monitored by the integration and continue to generate Home Assistant events and audit records.
+- These exclusions affect only general persistent and push notifications. They do not disable change detection or alter auto-revert behaviour.
 
 ### Cloud Performance Sensors (8, optional)
 
@@ -106,7 +117,7 @@ The cloud connection is **read-only** and does not send commands or modify heat 
 | CH Operation Mode | 236 | Off, Day, Night, Schedule |
 | HW Work Mode | 119 | Off, On, Schedule |
 | HW Boost | 115 | Off, On |
-| Heat Pump Mode | 1133 | Off, On, Schedule |
+| Heat Pump Mode | Dynamic (controller-reported) | Off, On, Schedule |
 | Hydraulic Scheme | 19 | Direct, Buffer, Low Loss Header |
 | CH Circuit Type | 269 | Radiators, Fan Coil |
 
