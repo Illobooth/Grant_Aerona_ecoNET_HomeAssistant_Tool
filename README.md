@@ -51,6 +51,12 @@ The integration includes corrections and additional parameter mappings for Grant
 - Added `AXENREGISTER72`, `AXENREGISTER1238` and `AXENREGISTER64` to the volatile parameter exclusions to prevent unnecessary change detection and history entries.
 - Updated the `Circuit1thermostat` sensor to treat the controller value `999` as unavailable rather than displaying it as a valid reading.
 
+### Change Notification Improvements
+
+- Excluded `AXENREGISTER2101RW` and `AXENREGISTER2103RW` from general external-change notifications to reduce unnecessary alerts.
+- Both parameters remain monitored by the integration and continue to generate Home Assistant events and audit records.
+- These exclusions affect only general persistent and push notifications. They do not disable change detection or alter auto-revert behaviour.
+
 ### Cloud Performance Sensors (8, optional)
 
 These sensors use a separate authenticated connection to the EcoNET24 cloud service. They provide additional energy and performance readings that are not available through the local operational sensor endpoint.
